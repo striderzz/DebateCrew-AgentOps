@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api-fake",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "debatecrew.api:app", "--port", "8000"],
+      "port": 8000,
+      "env": { "DEBATECREW_FAKE_LLM": "1", "DEBATECREW_FAKE_LATENCY_MS": "900", "DEBATECREW_DB": "data/demo-fake.db", "DEBATECREW_CONFIG": "data/config.fake.json" }
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "debatecrew.api:app", "--port", "8000"],
+      "port": 8000
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
+      "port": 3000
+    }
+  ]
+}

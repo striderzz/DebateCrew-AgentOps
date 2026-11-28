@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+/* Graphite light ramp. Surfaces stay neutral; color lives in the two sides
+   of the debate (pro = teal ink, con = ember) and in the scorecard. */
+@theme {
+  --color-page: #fafafa;
+  --color-card: #ffffff;
+  --color-raised: #f4f4f5;
+  --color-sunk: #f0f0f1;
+  --color-ink: #171717;
+  --color-ink-2: #525252;
+  --color-muted: #6f6f74;
+  --color-line: rgb(23 23 23 / 0.08);
+  --color-line-strong: rgb(23 23 23 / 0.14);
+
+  --color-pro: #0f766e;
+  --color-pro-soft: #e6f2f1;
+  --color-con: #b45309;
+  --color-con-soft: #f8eee4;
+  --color-good: #16a34a;
+  --color-bad: #dc2626;
+  --color-warn: #a16207;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-feature-settings: "tnum" 0;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.enter {
+  animation: rise 360ms var(--ease-out) both;
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.drawer-in {
+  animation: drawer-in 220ms var(--ease-out) both;
+}

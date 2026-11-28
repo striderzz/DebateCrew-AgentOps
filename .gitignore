@@ -1,0 +1,27 @@
+# secrets and local state
+.env
+config.local.json
+data/
+*.db
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# node
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/*.tsbuildinfo
+
+# eval run scratch (summaries in evals/results are committed)
+evals/results/raw/
+
+.DS_Store
+Thumbs.db
+evals/results/run-fake.*
