@@ -1,15 +1,21 @@
 "use client";
 
-import { Check, X } from "lucide-react";
+import { Check, KeyRound, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { PageTitle } from "@/components/Shell";
-import { Button, Card, CardHeader, FieldLabel, inputCls } from "@/components/ui";
+import { Button, Card, CardHeader, cx, FieldLabel, inputCls } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { PublicSettings, RoleModel } from "@/lib/types";
 
 type Provider = "anthropic" | "openai" | "custom";
-type TestResult = { ok: boolean; message: string; models?: string[] };
+type KeyResult = { ok: boolean; message: string; models?: string[]; saved?: boolean; settings?: PublicSettings };
+
+const PROVIDERS: { id: Provider; label: string; hint: string; placeholder: string }[] = [
+  { id: "anthropic", label: "Anthropic", hint: "Used by every agent by default", placeholder: "sk-ant-…" },
+  { id: "openai", label: "OpenAI", hint: "Optional, for the second judge", placeholder: "sk-…" },
+  { id: "custom", label: "Custom endpoint", hint: "Any OpenAI-compatible server", placeholder: "Key, if the server needs one" },
+];
 
 const ROLES: { key: string; label: string; hint: string }[] = [
   { key: "researcher", label: "Researcher", hint: "Needs Claude for the web search tool" },
@@ -18,68 +24,149 @@ const ROLES: { key: string; label: string; hint: string }[] = [
   { key: "panel_judge", label: "Second judge", hint: "Another model family, for the panel" },
 ];
 
+const SOURCE_LABEL = { settings: "saved here", env: "from environment or .env", "": "not set" } as const;
+
 function KeyRow({
   provider,
-  label,
-  masked,
-  value,
-  onChange,
+  settings,
+  onSettings,
 }: {
-  provider: Provider;
-  label: string;
-  masked: string;
-  value: string;
-  onChange: (v: string) => void;
+  provider: (typeof PROVIDERS)[number];
+  settings: PublicSettings;
+  onSettings: (s: PublicSettings) => void;
 }) {
-  const [test, setTest] = useState<TestResult | null>(null);
-  const [testing, setTesting] = useState(false);
-  async function run() {
-    setTesting(true);
-    setTest(null);
+  const [key, setKey] = useState("");
+  const [base, setBase] = useState(settings.custom_base_url);
+  const [busy, setBusy] = useState<"" | "save" | "test" | "remove">("");
+  const [result, setResult] = useState<KeyResult | null>(null);
+
+  const masked = settings[`${provider.id}_api_key` as const];
+  const source = settings.key_sources?.[provider.id] ?? "";
+  const isCustom = provider.id === "custom";
+  const canSave = isCustom ? Boolean(key || base) : Boolean(key);
+
+  async function saveAndTest() {
+    setBusy("save");
+    setResult(null);
     try {
-      setTest(await api<TestResult>("/api/settings/test", { method: "POST", body: JSON.stringify({ provider }) }));
+      const r = await api<KeyResult>(`/api/settings/keys/${provider.id}`, {
+        method: "POST",
+        body: JSON.stringify({ provider: provider.id, api_key: key, base_url: isCustom ? base : undefined }),
+      });
+      setResult(r);
+      if (r.saved && r.settings) {
+        onSettings(r.settings);
+        setKey("");
+      }
     } catch (e) {
-      setTest({ ok: false, message: (e as Error).message });
+      setResult({ ok: false, message: (e as Error).message });
     }
-    setTesting(false);
+    setBusy("");
   }
+
+  async function testSaved() {
+    setBusy("test");
+    setResult(null);
+    try {
+      setResult(await api<KeyResult>("/api/settings/test", { method: "POST", body: JSON.stringify({ provider: provider.id }) }));
+    } catch (e) {
+      setResult({ ok: false, message: (e as Error).message });
+    }
+    setBusy("");
+  }
+
+  async function remove() {
+    setBusy("remove");
+    try {
+      onSettings(await api<PublicSettings>(`/api/settings/keys/${provider.id}`, { method: "DELETE" }));
+      setResult(null);
+    } catch (e) {
+      setResult({ ok: false, message: (e as Error).message });
+    }
+    setBusy("");
+  }
+
   return (
-    <div className="grid gap-3 border-b border-line px-5 py-4 last:border-b-0 md:grid-cols-[200px_minmax(0,1fr)_auto] md:items-center">
-      <div>
-        <p className="text-[14px]">{label}</p>
-        <p className="font-mono text-[12px] text-muted">{masked || "not set"}</p>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSave) saveAndTest();
+      }}
+      className="border-b border-line px-5 py-5 last:border-b-0"
+    >
+      <div className="grid gap-4 md:grid-cols-[200px_minmax(0,1fr)]">
+        <div>
+          <p className="text-[14px]">{provider.label}</p>
+          <p className="mt-1 text-[12px] text-muted">{provider.hint}</p>
+        </div>
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-[13px]">
+            <KeyRound size={16} strokeWidth={1.5} className="text-muted" />
+            <span className="font-mono text-ink">{masked || "—"}</span>
+            <span className={cx("text-[12px]", source ? "text-ink-2" : "text-muted")}>{SOURCE_LABEL[source]}</span>
+            {source === "settings" && (
+              <button
+                type="button"
+                onClick={remove}
+                disabled={busy !== ""}
+                className="ml-auto rounded-md px-2 py-1 text-[12px] text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-bad"
+              >
+                {busy === "remove" ? "Removing" : "Remove"}
+              </button>
+            )}
+          </div>
+
+          {isCustom && (
+            <input
+              value={base}
+              onChange={(e) => setBase(e.target.value)}
+              placeholder="http://localhost:11434/v1"
+              aria-label="Custom base URL"
+              className={`${inputCls} h-9 font-mono text-[13px]`}
+            />
+          )}
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder={masked ? "Paste a new key to replace it" : provider.placeholder}
+              aria-label={`${provider.label} key`}
+              className={`${inputCls} h-9 min-w-0 flex-1 font-mono text-[13px]`}
+            />
+            <Button type="submit" variant="primary" disabled={!canSave || busy !== ""}>
+              {busy === "save" ? "Checking" : "Save and test"}
+            </Button>
+            {masked && (
+              <Button type="button" onClick={testSaved} disabled={busy !== ""}>
+                {busy === "test" ? "Testing" : "Test"}
+              </Button>
+            )}
+          </div>
+
+          {result && (
+            <p className={cx("flex items-start gap-2 text-[13px]", result.ok ? "text-good" : "text-bad")}>
+              {result.ok ? <Check size={16} strokeWidth={1.5} className="mt-0.5 shrink-0" /> : <X size={16} strokeWidth={1.5} className="mt-0.5 shrink-0" />}
+              <span className="text-ink-2">
+                {result.ok
+                  ? `${result.saved ? "Saved. " : ""}Connected${result.models?.length ? `, ${result.models.length} models visible` : ""}. ${
+                      result.saved ? "The next debate uses it, no restart needed." : ""
+                    }`
+                  : `${result.saved === false ? "Not saved. " : ""}${result.message}`}
+              </span>
+            </p>
+          )}
+        </div>
       </div>
-      <input
-        type="password"
-        autoComplete="off"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={masked ? "Leave blank to keep the saved key" : "Paste a key"}
-        className={`${inputCls} h-9`}
-        aria-label={`${label} key`}
-      />
-      <div className="flex items-center gap-3">
-        <Button type="button" onClick={run} disabled={testing}>
-          {testing ? "Testing" : "Test connection"}
-        </Button>
-      </div>
-      {test && (
-        <p className={`md:col-span-3 flex items-center gap-2 text-[13px] ${test.ok ? "text-good" : "text-bad"}`}>
-          {test.ok ? <Check size={16} strokeWidth={1.5} /> : <X size={16} strokeWidth={1.5} />}
-          <span className="text-ink-2">
-            {test.message}
-            {test.models?.length ? ` · ${test.models.length} models visible` : ""}
-          </span>
-        </p>
-      )}
-    </div>
+    </form>
   );
 }
 
 export default function SettingsPage() {
   const [s, setS] = useState<PublicSettings | null>(null);
-  const [keys, setKeys] = useState({ anthropic_api_key: "", openai_api_key: "", custom_api_key: "" });
-  const [baseUrl, setBaseUrl] = useState("");
   const [budget, setBudget] = useState("40");
   const [models, setModels] = useState<Record<string, RoleModel>>({});
   const [saved, setSaved] = useState("");
@@ -89,7 +176,6 @@ export default function SettingsPage() {
     api<PublicSettings>("/api/settings")
       .then((v) => {
         setS(v);
-        setBaseUrl(v.custom_base_url);
         setBudget(String(v.monthly_budget_usd));
         setModels(v.models);
       })
@@ -102,11 +188,10 @@ export default function SettingsPage() {
     try {
       const out = await api<PublicSettings>("/api/settings", {
         method: "PUT",
-        body: JSON.stringify({ ...keys, custom_base_url: baseUrl, monthly_budget_usd: Number(budget), models }),
+        body: JSON.stringify({ monthly_budget_usd: Number(budget), models }),
       });
       setS(out);
-      setKeys({ anthropic_api_key: "", openai_api_key: "", custom_api_key: "" });
-      setSaved("Saved to config.local.json");
+      setSaved("Saved");
       setTimeout(() => setSaved(""), 2400);
     } catch (err) {
       setError((err as Error).message);
@@ -117,79 +202,86 @@ export default function SettingsPage() {
     <>
       <PageTitle
         title="Settings"
-        sub="Keys are stored in config.local.json on this machine, which git ignores. The API only ever returns the last four characters."
+        sub="Keys are checked before they are saved, stored in config.local.json on this machine (git ignores it) and used from the next debate on. The API only ever returns the last four characters."
       />
-      <form onSubmit={save} className="flex max-w-4xl flex-col gap-6">
+
+      <div className="flex max-w-4xl flex-col gap-6">
         <Card>
           <CardHeader title="Provider keys" />
-          <KeyRow provider="anthropic" label="Anthropic" masked={s?.anthropic_api_key ?? ""} value={keys.anthropic_api_key}
-            onChange={(v) => setKeys((k) => ({ ...k, anthropic_api_key: v }))} />
-          <KeyRow provider="openai" label="OpenAI" masked={s?.openai_api_key ?? ""} value={keys.openai_api_key}
-            onChange={(v) => setKeys((k) => ({ ...k, openai_api_key: v }))} />
-          <KeyRow provider="custom" label="Custom endpoint" masked={s?.custom_api_key ?? ""} value={keys.custom_api_key}
-            onChange={(v) => setKeys((k) => ({ ...k, custom_api_key: v }))} />
-          <div className="border-t border-line px-5 py-4">
-            <FieldLabel htmlFor="base" hint="Any OpenAI-compatible server">
-              Custom base URL
-            </FieldLabel>
-            <input id="base" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="http://localhost:11434/v1"
-              className={`${inputCls} h-9 font-mono text-[13px]`} />
-          </div>
+          {s ? (
+            PROVIDERS.map((p) => <KeyRow key={p.id} provider={p} settings={s} onSettings={setS} />)
+          ) : (
+            <p className="px-5 py-6 text-[13px] text-muted">{error || "Loading"}</p>
+          )}
         </Card>
 
-        <Card>
-          <CardHeader title="Models by role" />
-          {ROLES.map((r) => {
-            const m = models[r.key];
-            if (!m) return null;
-            return (
-              <div key={r.key} className="grid gap-3 border-b border-line px-5 py-4 last:border-b-0 md:grid-cols-[200px_160px_minmax(0,1fr)] md:items-center">
-                <div>
-                  <p className="text-[14px]">{r.label}</p>
-                  <p className="text-[12px] text-muted">{r.hint}</p>
-                </div>
-                <select
-                  aria-label={`${r.label} provider`}
-                  value={m.provider}
-                  onChange={(e) => setModels((all) => ({ ...all, [r.key]: { ...m, provider: e.target.value as RoleModel["provider"] } }))}
-                  className={`${inputCls} h-9`}
+        <form onSubmit={save} className="flex flex-col gap-6">
+          <Card>
+            <CardHeader title="Models by role" />
+            {ROLES.map((r) => {
+              const m = models[r.key];
+              if (!m) return null;
+              return (
+                <div
+                  key={r.key}
+                  className="grid gap-3 border-b border-line px-5 py-4 last:border-b-0 md:grid-cols-[200px_160px_minmax(0,1fr)] md:items-center"
                 >
-                  <option value="anthropic">Anthropic</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="custom">Custom</option>
-                  <option value="fake">Fake (offline)</option>
-                </select>
+                  <div>
+                    <p className="text-[14px]">{r.label}</p>
+                    <p className="text-[12px] text-muted">{r.hint}</p>
+                  </div>
+                  <select
+                    aria-label={`${r.label} provider`}
+                    value={m.provider}
+                    onChange={(e) => setModels((all) => ({ ...all, [r.key]: { ...m, provider: e.target.value as RoleModel["provider"] } }))}
+                    className={`${inputCls} h-9`}
+                  >
+                    <option value="anthropic">Anthropic</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="custom">Custom</option>
+                    <option value="fake">Fake (offline)</option>
+                  </select>
+                  <input
+                    aria-label={`${r.label} model`}
+                    value={m.model}
+                    onChange={(e) => setModels((all) => ({ ...all, [r.key]: { ...m, model: e.target.value } }))}
+                    className={`${inputCls} h-9 font-mono text-[13px]`}
+                  />
+                </div>
+              );
+            })}
+          </Card>
+
+          <Card>
+            <CardHeader title="Budget" />
+            <div className="flex flex-wrap items-end gap-4 px-5 py-4">
+              <div>
+                <FieldLabel htmlFor="budget">Monthly cap in USD</FieldLabel>
                 <input
-                  aria-label={`${r.label} model`}
-                  value={m.model}
-                  onChange={(e) => setModels((all) => ({ ...all, [r.key]: { ...m, model: e.target.value } }))}
-                  className={`${inputCls} h-9 font-mono text-[13px]`}
+                  id="budget"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  className={`${inputCls} tabular h-9 w-40 font-mono`}
                 />
               </div>
-            );
-          })}
-        </Card>
-
-        <Card>
-          <CardHeader title="Budget" />
-          <div className="flex flex-wrap items-end gap-4 px-5 py-4">
-            <div>
-              <FieldLabel htmlFor="budget">Monthly cap in USD</FieldLabel>
-              <input id="budget" type="number" min={0} step={1} value={budget} onChange={(e) => setBudget(e.target.value)}
-                className={`${inputCls} tabular h-9 w-40 font-mono`} />
+              <p className="max-w-md pb-2 text-[13px] text-muted">
+                Every model call is checked against this cap first. A debate stops with a clear message when the month is used up.
+              </p>
             </div>
-            <p className="max-w-md pb-2 text-[13px] text-muted">Every model call is checked against this cap first. A debate stops with a clear message when the month is used up.</p>
-          </div>
-        </Card>
+          </Card>
 
-        <div className="flex items-center gap-4">
-          <Button type="submit" variant="primary">
-            Save settings
-          </Button>
-          {saved && <span className="text-[13px] text-good">{saved}</span>}
-          {error && <span className="text-[13px] text-bad">{error}</span>}
-        </div>
-      </form>
+          <div className="flex items-center gap-4">
+            <Button type="submit" variant="primary">
+              Save models and budget
+            </Button>
+            {saved && <span className="text-[13px] text-good">{saved}</span>}
+            {error && s && <span className="text-[13px] text-bad">{error}</span>}
+          </div>
+        </form>
+      </div>
     </>
   );
 }

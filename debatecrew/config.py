@@ -112,8 +112,40 @@ def save_settings(update: dict) -> Settings:
                 continue
             else:
                 current[k] = v
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         CONFIG_PATH.write_text(json.dumps(current, indent=2), encoding="utf-8")
     return load_settings()
+
+
+KEY_FIELDS = {
+    "anthropic": ("anthropic_api_key", "ANTHROPIC_API_KEY"),
+    "openai": ("openai_api_key", "OPENAI_API_KEY"),
+    "custom": ("custom_api_key", "CUSTOM_LLM_API_KEY"),
+}
+
+
+def clear_key(provider: str) -> Settings:
+    """Remove a key saved from the Settings page. A key in .env is not touched."""
+    field, _ = KEY_FIELDS[provider]
+    with _lock:
+        if CONFIG_PATH.exists():
+            current = json.loads(CONFIG_PATH.read_text(encoding="utf-8") or "{}")
+            current.pop(field, None)
+            if provider == "custom":
+                current.pop("custom_base_url", None)
+            CONFIG_PATH.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    return load_settings()
+
+
+def key_source(provider: str) -> str:
+    """Where the active key comes from: "settings", "env" or ""."""
+    field, env = KEY_FIELDS[provider]
+    if CONFIG_PATH.exists():
+        with _lock:
+            data = json.loads(CONFIG_PATH.read_text(encoding="utf-8") or "{}")
+        if data.get(field):
+            return "settings"
+    return "env" if os.getenv(env) else ""
 
 
 def mask(key: str) -> str:

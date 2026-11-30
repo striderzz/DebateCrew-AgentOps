@@ -113,3 +113,30 @@ def test_upload_and_upload_debate(fake_settings):
                        upload_ids=[uid], position_swap=False)
     state = service.run_debate(service.create_debate(cfg), cfg, fake_settings)
     assert state.status == "done" and state.sources and state.sources[0].origin == "upload"
+
+
+def test_key_is_checked_before_it_is_saved(monkeypatch):
+    from debatecrew import api as api_mod
+    from debatecrew.api import app
+
+    client = TestClient(app)
+    monkeypatch.setattr(api_mod, "_check_key", lambda p, k, b: {"ok": False, "message": "AuthenticationError: invalid"})
+    r = client.post("/api/settings/keys/anthropic", json={"provider": "anthropic", "api_key": "sk-ant-bad-0000"}).json()
+    assert r["saved"] is False and r["settings"]["anthropic_api_key"] == ""
+
+    seen = {}
+
+    def good(p, k, b):
+        seen["key"] = k
+        return {"ok": True, "message": "Connected"}
+
+    monkeypatch.setattr(api_mod, "_check_key", good)
+    body = {"provider": "anthropic", "api_key": " sk-ant-good-9876 "}
+    r = client.post("/api/settings/keys/anthropic", json=body).json()
+    assert r["saved"] is True and seen["key"] == "sk-ant-good-9876"
+    assert r["settings"]["anthropic_api_key"].endswith("9876") and "good" not in r["settings"]["anthropic_api_key"]
+    assert r["settings"]["key_sources"]["anthropic"] == "settings"
+
+    out = client.delete("/api/settings/keys/anthropic").json()
+    assert out["anthropic_api_key"] == "" and out["key_sources"]["anthropic"] == ""
+    assert client.post("/api/settings/keys/nope", json={"provider": "nope"}).status_code == 400

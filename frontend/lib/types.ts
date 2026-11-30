@@ -120,6 +120,7 @@ export interface PublicSettings {
   custom_base_url: string;
   monthly_budget_usd: number;
   models: Record<string, RoleModel>;
+  key_sources: Record<"anthropic" | "openai" | "custom", "settings" | "env" | "">;
 }
 
 export interface Estimate {

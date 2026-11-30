@@ -220,6 +220,11 @@ function DebateView() {
         <div role="alert" className="mb-6 rounded-xl border border-bad/30 bg-card px-5 py-4 text-[14px]">
           <p className="font-medium text-bad">The debate stopped</p>
           <p className="mt-1 text-ink-2">{live.error}</p>
+          {/key|api_key|authentication/i.test(live.error) && (
+            <Link href="/settings" className="mt-2 inline-block text-ink underline underline-offset-4">
+              Add or fix the key in Settings
+            </Link>
+          )}
         </div>
       )}
       {live.warnings.map((w) => (

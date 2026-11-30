@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight, FileText, Upload, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -94,6 +95,8 @@ export default function NewDebate() {
   }
 
   const canSubmit = cfg.motion.trim().length >= 8 && !(cfg.research === "uploads" && docs.length === 0);
+  const needsClaude = settings ? Object.values(settings.models).some((m) => m.provider === "anthropic") : false;
+  const missingKey = settings !== null && needsClaude && !settings.anthropic_api_key;
 
   return (
     <>
@@ -101,6 +104,21 @@ export default function NewDebate() {
         title="Stress-test a decision"
         sub="Two agents argue your motion over several rounds, citing evidence. A judge fact-checks them, scores both sides and writes a decision memo."
       />
+
+      {missingKey && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-line-strong bg-card px-5 py-4">
+          <div>
+            <p className="text-[14px] font-medium">Add your Anthropic key to run real debates</p>
+            <p className="mt-1 text-[13px] text-ink-2">The crew runs on Claude. Paste a key in Settings; it is checked, saved locally and used right away.</p>
+          </div>
+          <Link
+            href="/settings"
+            className="inline-flex h-9 items-center rounded-lg bg-ink px-4 text-[14px] font-medium text-white transition-colors duration-150 hover:bg-[#2a2a2a]"
+          >
+            Open Settings
+          </Link>
+        </div>
+      )}
 
       <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <Card>

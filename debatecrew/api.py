@@ -16,7 +16,17 @@ from sqlalchemy import desc
 from sse_starlette.sse import EventSourceResponse
 
 from . import __version__, events, service
-from .config import ROLES, ROOT, RoleModel, load_settings, mask, save_settings
+from .config import (
+    KEY_FIELDS,
+    ROLES,
+    ROOT,
+    RoleModel,
+    clear_key,
+    key_source,
+    load_settings,
+    mask,
+    save_settings,
+)
 from .db import Debate, Upload, select, session
 from .estimate import estimate
 from .llm import ledger
@@ -159,6 +169,7 @@ def _public_settings() -> dict[str, Any]:
         "custom_base_url": s.custom_base_url,
         "monthly_budget_usd": s.monthly_budget_usd,
         "models": {r: s.models[r].model_dump() for r in ROLES},
+        "key_sources": {p: key_source(p) for p in KEY_FIELDS},
     }
 
 
@@ -178,34 +189,78 @@ def put_settings(update: SettingsUpdate) -> dict[str, Any]:
 
 class TestRequest(BaseModel):
     provider: str
+    api_key: str | None = None  # test this key instead of the saved one
+    base_url: str | None = None
+
+
+def _check_key(provider: str, key: str, base: str) -> dict[str, Any]:
+    """Check a key by listing models. This costs no tokens."""
+    if provider not in KEY_FIELDS:
+        raise HTTPException(400, "Unknown provider")
+    try:
+        if provider == "anthropic":
+            import anthropic
+
+            if not key:
+                return {"ok": False, "message": "No Anthropic key set"}
+            page = anthropic.Anthropic(api_key=key, max_retries=0, timeout=20).models.list(limit=20)
+            return {"ok": True, "message": "Connected", "models": [m.id for m in page.data]}
+        import openai
+
+        if provider == "openai" and not key:
+            return {"ok": False, "message": "No OpenAI key set"}
+        if provider == "custom" and not base:
+            return {"ok": False, "message": "No base URL set"}
+        client = openai.OpenAI(api_key=key or "not-needed", base_url=base or None, max_retries=0, timeout=20)
+        return {"ok": True, "message": "Connected", "models": [m.id for m in list(client.models.list())[:20]]}
+    except Exception as exc:  # report the provider's error text, never the key
+        name = type(exc).__name__
+        if name == "AuthenticationError":
+            return {"ok": False, "message": "This key was rejected by the provider (401). Check that it is complete."}
+        if name == "PermissionDeniedError":
+            return {"ok": False, "message": "This key has no access to the models API (403)."}
+        if name in ("APIConnectionError", "APITimeoutError"):
+            return {"ok": False, "message": "Could not reach the provider. Check the network or the base URL."}
+        text = str(exc)[:200]
+        if key:
+            text = text.replace(key, "••••")
+        return {"ok": False, "message": f"{type(exc).__name__}: {text}"}
+
+
+def _saved_key(provider: str) -> tuple[str, str]:
+    s = load_settings()
+    return s.key_for(provider), s.custom_base_url
 
 
 @app.post("/api/settings/test")
 def test_connection(req: TestRequest) -> dict[str, Any]:
-    """Check a key by listing models. This costs no tokens."""
-    s = load_settings()
-    try:
-        if req.provider == "anthropic":
-            import anthropic
+    key, base = _saved_key(req.provider) if req.provider in KEY_FIELDS else ("", "")
+    return _check_key(req.provider, req.api_key or key, req.base_url or base)
 
-            if not s.anthropic_api_key:
-                return {"ok": False, "message": "No Anthropic key set"}
-            page = anthropic.Anthropic(api_key=s.anthropic_api_key, max_retries=0).models.list(limit=20)
-            return {"ok": True, "message": "Connected", "models": [m.id for m in page.data]}
-        if req.provider in ("openai", "custom"):
-            import openai
 
-            key = s.openai_api_key if req.provider == "openai" else s.custom_api_key
-            base = None if req.provider == "openai" else s.custom_base_url
-            if req.provider == "openai" and not key:
-                return {"ok": False, "message": "No OpenAI key set"}
-            if req.provider == "custom" and not base:
-                return {"ok": False, "message": "No base URL set"}
-            models = openai.OpenAI(api_key=key or "not-needed", base_url=base, max_retries=0).models.list()
-            return {"ok": True, "message": "Connected", "models": [m.id for m in list(models)[:20]]}
-    except Exception as exc:  # report the provider's error text, never the key
-        return {"ok": False, "message": f"{type(exc).__name__}: {str(exc)[:200]}"}
-    raise HTTPException(400, "Unknown provider")
+@app.post("/api/settings/keys/{provider}")
+def save_key(provider: str, req: TestRequest) -> dict[str, Any]:
+    """Test a new key and save it only if it works. Takes effect on the next debate, no restart."""
+    if provider not in KEY_FIELDS:
+        raise HTTPException(400, "Unknown provider")
+    saved_key, saved_base = _saved_key(provider)
+    key = (req.api_key or "").strip() or saved_key
+    base = (req.base_url or "").strip() or saved_base
+    result = _check_key(provider, key, base)
+    if result["ok"]:
+        update: dict[str, Any] = {KEY_FIELDS[provider][0]: key}
+        if provider == "custom":
+            update["custom_base_url"] = base
+        save_settings(update)
+    return {**result, "saved": result["ok"], "settings": _public_settings()}
+
+
+@app.delete("/api/settings/keys/{provider}")
+def delete_key(provider: str) -> dict[str, Any]:
+    if provider not in KEY_FIELDS:
+        raise HTTPException(400, "Unknown provider")
+    clear_key(provider)
+    return _public_settings()
 
 
 # ---- costs and evals -----------------------------------------------------
