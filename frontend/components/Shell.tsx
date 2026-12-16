@@ -1,24 +1,31 @@
 "use client";
 
-import { FlaskConical, History, Plus, Settings2 } from "lucide-react";
+import { CodeXml, FlaskConical, History, MessagesSquare, Plus, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { api, usd } from "@/lib/api";
+import { api, REPO_URL, SHOWCASE, usd } from "@/lib/api";
 import { cx } from "./ui";
 
-const NAV = [
-  { href: "/", label: "New debate", icon: Plus },
-  { href: "/history", label: "History", icon: History },
-  { href: "/evals", label: "Evals", icon: FlaskConical },
-  { href: "/settings", label: "Settings", icon: Settings2 },
-];
+const NAV = SHOWCASE
+  ? [
+      { href: "/", label: "Debates", icon: MessagesSquare },
+      { href: "/evals", label: "Evals", icon: FlaskConical },
+      { href: REPO_URL, label: "Source code", icon: CodeXml },
+    ]
+  : [
+      { href: "/", label: "New debate", icon: Plus },
+      { href: "/history", label: "History", icon: History },
+      { href: "/evals", label: "Evals", icon: FlaskConical },
+      { href: "/settings", label: "Settings", icon: Settings2 },
+    ];
 
 function BudgetMeter() {
   const [data, setData] = useState<{ month_spend_usd: number; monthly_budget_usd: number } | null>(null);
   const pathname = usePathname();
   useEffect(() => {
+    if (SHOWCASE) return;
     api<{ month_spend_usd: number; monthly_budget_usd: number }>("/api/costs").then(setData).catch(() => setData(null));
   }, [pathname]);
   if (!data) return null;
@@ -51,8 +58,11 @@ function Mark() {
 
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const active = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href) || (href === "/history" && pathname.startsWith("/debates"));
+  const active = (href: string) => {
+    const debates = pathname.startsWith("/debates");
+    if (href === "/") return pathname === "/" || (SHOWCASE && debates);
+    return pathname.startsWith(href) || (href === "/history" && debates);
+  };
 
   return (
     <div className="flex min-h-screen">
@@ -79,7 +89,7 @@ export function Shell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="mt-auto border-t border-line py-4">
-          <BudgetMeter />
+          {SHOWCASE ? <p className="px-6 text-[12px] text-muted">Recorded runs, read-only</p> : <BudgetMeter />}
         </div>
       </aside>
 

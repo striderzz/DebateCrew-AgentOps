@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { PageTitle } from "@/components/Shell";
 import { Card, CardHeader, cx, Empty, SideDot } from "@/components/ui";
-import { api, pct, SIDE_LABEL, usd } from "@/lib/api";
+import { api, pct, SHOWCASE, SIDE_LABEL, usd } from "@/lib/api";
 import type { Winner } from "@/lib/types";
 
 interface JudgeMetrics {
@@ -67,7 +67,13 @@ export default function Evals() {
       {r && !r.available && (
         <Card>
           <Empty title="No eval run yet">
-            Run <code className="font-mono">python -m evals.run_eval</code> with a Claude key, then reload this page.
+            {SHOWCASE ? (
+              "Measured results appear here once an eval run is published."
+            ) : (
+              <>
+                Run <code className="font-mono">python -m evals.run_eval</code> with a Claude key, then reload this page.
+              </>
+            )}
           </Empty>
         </Card>
       )}

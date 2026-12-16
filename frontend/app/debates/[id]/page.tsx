@@ -7,7 +7,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 
 import { CostPanel, EvidenceDrawer, FactChecks, PendingTurn, Scorecard, Timeline, TurnCard, type Step } from "@/components/debate";
 import { Button, cx, Empty, SideDot } from "@/components/ui";
-import { api, API_URL, usd } from "@/lib/api";
+import { api, API_URL, memoUrl, SHOWCASE, usd } from "@/lib/api";
 import type { BiasReport, CostSummary, DebateState, Side, Source, Turn, Verdict } from "@/lib/types";
 
 interface Live {
@@ -81,19 +81,36 @@ function useDebate(id: string, replay: boolean, replayKey: number) {
 
   useEffect(() => {
     let closed = false;
+    let es: EventSource | undefined;
     queue.current = [];
-    api<{ state: DebateState }>(`/api/debates/${id}`)
-      .then(({ state }) => !closed && setLive((s) => ({ ...s, config: state.config })))
-      .catch((e) => !closed && setLive((s) => ({ ...s, status: "error", error: (e as Error).message })));
-
-    const es = new EventSource(`${API_URL}/api/debates/${id}/events`);
-    const push = (type: string) => (e: MessageEvent) => {
-      const ev = { type, data: JSON.parse(e.data || "{}") };
+    const feed = (ev: Ev) => {
       if (replay) queue.current.push(ev);
       else setLive((s) => reduce(s, ev));
-      if (type === "done" || type === "failed") es.close();
     };
-    EVENT_TYPES.forEach((t) => es.addEventListener(t, push(t) as EventListener));
+    const fail = (e: unknown) => !closed && setLive((s) => ({ ...s, status: "error", error: (e as Error).message }));
+
+    if (SHOWCASE) {
+      // A recorded run carries its whole event log, so no stream is needed.
+      api<{ state: DebateState; events: Ev[] }>(`/api/debates/${id}`)
+        .then(({ state, events }) => {
+          if (closed) return;
+          setLive((s) => ({ ...s, config: state.config }));
+          events.forEach(feed);
+        })
+        .catch(fail);
+    } else {
+      api<{ state: DebateState }>(`/api/debates/${id}`)
+        .then(({ state }) => !closed && setLive((s) => ({ ...s, config: state.config })))
+        .catch(fail);
+      const source = new EventSource(`${API_URL}/api/debates/${id}/events`);
+      es = source;
+      EVENT_TYPES.forEach((type) =>
+        source.addEventListener(type, (e: MessageEvent) => {
+          feed({ type, data: JSON.parse(e.data || "{}") });
+          if (type === "done" || type === "failed") source.close();
+        }),
+      );
+    }
 
     // In replay mode, reveal one event at a time so the debate plays back at reading pace.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,7 +124,7 @@ function useDebate(id: string, replay: boolean, replayKey: number) {
 
     return () => {
       closed = true;
-      es.close();
+      es?.close();
       if (timer) clearTimeout(timer);
     };
   }, [id, replay, replayKey]);
@@ -167,9 +184,9 @@ function DebateView() {
 
   return (
     <>
-      <Link href="/history" className="mb-4 inline-flex items-center gap-2 text-[13px] text-ink-2 hover:text-ink">
+      <Link href={SHOWCASE ? "/" : "/history"} className="mb-4 inline-flex items-center gap-2 text-[13px] text-ink-2 hover:text-ink">
         <ArrowLeft size={16} strokeWidth={1.5} />
-        History
+        {SHOWCASE ? "All debates" : "History"}
       </Link>
 
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -203,7 +220,8 @@ function DebateView() {
             </Button>
           )}
           <a
-            href={live.status === "done" ? `${API_URL}/api/debates/${id}/memo.md` : undefined}
+            href={live.status === "done" ? memoUrl(id) : undefined}
+            download={SHOWCASE ? `debate-${id}-memo.md` : undefined}
             aria-disabled={live.status !== "done"}
             className={cx(
               "inline-flex h-9 items-center gap-2 rounded-lg bg-ink px-4 text-[14px] font-medium text-white transition-colors duration-150 hover:bg-[#2a2a2a]",

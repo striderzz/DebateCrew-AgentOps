@@ -165,6 +165,31 @@ function MirrorRow({ label, pro, con, max, winner }: { label: string; pro: numbe
   );
 }
 
+export function ScoreMirror({ v }: { v: Verdict }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1fr)] gap-3 text-[12px] text-ink-2">
+        <span className="flex items-center justify-end gap-2">
+          Proponent <SideDot side="pro" />
+        </span>
+        <span />
+        <span className="flex items-center gap-2">
+          <SideDot side="con" /> Opponent
+        </span>
+      </div>
+      {CRITERIA.map((c) => (
+        <MirrorRow key={c.key} label={c.label} pro={v.pro[c.key] as number} con={v.con[c.key] as number} max={10} winner={v.winner} />
+      ))}
+      <MirrorRow label="Fallacy penalty" pro={v.pro.fallacy_penalty} con={v.con.fallacy_penalty} max={5} winner="none" />
+      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1fr)] items-center gap-3 border-t border-line pt-4">
+        <span className="tabular text-right font-mono text-[20px]">{total(v.pro)}</span>
+        <span className="text-center text-[12px] text-ink-2">Total of 30</span>
+        <span className="tabular font-mono text-[20px]">{total(v.con)}</span>
+      </div>
+    </div>
+  );
+}
+
 export function Scorecard({
   v,
   bias,
@@ -194,25 +219,8 @@ export function Scorecard({
           </div>
           <p className="mt-2 font-mono text-[12px] text-muted">judge {v.judge_model}</p>
 
-          <div className="mt-8 flex flex-col gap-3">
-            <div className="grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1fr)] text-[12px] text-ink-2">
-              <span className="flex items-center justify-end gap-2">
-                Proponent <SideDot side="pro" />
-              </span>
-              <span />
-              <span className="flex items-center gap-2">
-                <SideDot side="con" /> Opponent
-              </span>
-            </div>
-            {CRITERIA.map((c) => (
-              <MirrorRow key={c.key} label={c.label} pro={v.pro[c.key] as number} con={v.con[c.key] as number} max={10} winner={v.winner} />
-            ))}
-            <MirrorRow label="Fallacy penalty" pro={v.pro.fallacy_penalty} con={v.con.fallacy_penalty} max={5} winner="none" />
-            <div className="mt-2 grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1fr)] items-center gap-3 border-t border-line pt-4">
-              <span className="tabular text-right font-mono text-[20px]">{total(v.pro)}</span>
-              <span className="text-center text-[12px] text-ink-2">Total of 30</span>
-              <span className="tabular font-mono text-[20px]">{total(v.con)}</span>
-            </div>
+          <div className="mt-8">
+            <ScoreMirror v={v} />
           </div>
         </div>
 

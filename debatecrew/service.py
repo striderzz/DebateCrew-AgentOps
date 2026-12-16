@@ -46,6 +46,22 @@ def cost_summary(debate_id: str) -> dict[str, Any]:
     }
 
 
+def list_item(row: Debate) -> dict[str, Any]:
+    """One row of the history list."""
+    st = DebateState.model_validate_json(row.state_json)
+    return {
+        "id": row.id,
+        "motion": row.motion,
+        "status": row.status,
+        "created_at": row.created_at.isoformat(),
+        "winner": st.verdict.winner if st.verdict else None,
+        "confidence": st.verdict.confidence if st.verdict else None,
+        "swap_consistent": st.bias.swap_consistent,
+        "rounds": st.config.rounds if st.config else None,
+        "cost_usd": cost_summary(row.id)["total_usd"],
+    }
+
+
 def run_debate(debate_id: str, cfg: DebateConfig, settings: Settings) -> DebateState:
     """Run one debate to completion in the current thread. Used by the API thread and the eval harness."""
     from .flow import DebateFlow  # imported lazily: CrewAI import is slow

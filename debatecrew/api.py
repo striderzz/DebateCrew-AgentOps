@@ -65,21 +65,7 @@ def estimate_cost(cfg: DebateConfig) -> dict[str, Any]:
 def list_debates(limit: int = 50) -> list[dict[str, Any]]:
     with session() as s:
         rows = s.exec(select(Debate).order_by(desc(Debate.created_at)).limit(limit)).all()
-    out = []
-    for r in rows:
-        st = DebateState.model_validate_json(r.state_json)
-        out.append({
-            "id": r.id,
-            "motion": r.motion,
-            "status": r.status,
-            "created_at": r.created_at.isoformat(),
-            "winner": st.verdict.winner if st.verdict else None,
-            "confidence": st.verdict.confidence if st.verdict else None,
-            "swap_consistent": st.bias.swap_consistent,
-            "rounds": st.config.rounds if st.config else None,
-            "cost_usd": service.cost_summary(r.id)["total_usd"],
-        })
-    return out
+    return [service.list_item(r) for r in rows]
 
 
 def _state_or_404(debate_id: str) -> DebateState:
